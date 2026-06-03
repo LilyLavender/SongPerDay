@@ -251,8 +251,8 @@
         <div class="stats-card">
           <h3>Albums</h3>
           <div class="album-grid">
-            <div v-for="a in albumGridStats" :key="a.name" class="album-tile" :class="{ dimmed: a.dimmed }">
-              <div class="album-art-wrap" @click="openCoverPicker(a.name)">
+            <div v-for="a in albumGridStats" :key="a.name" class="album-tile" :class="{ dimmed: a.dimmed }" @click="openAlbumModal(a.name)">
+              <div class="album-art-wrap">
                 <img v-if="a.albumArt" :src="a.albumArt" :alt="a.name" />
                 <div v-else class="album-art-placeholder"></div>
                 <span class="album-play-count">{{ a.count }}</span>
@@ -266,25 +266,76 @@
         </div>
       </div>
 
-      <!-- Cover picker modal -->
-      <div v-if="albumCoverOverlay" class="cover-modal-backdrop" @click="albumCoverOverlay = null">
-        <div class="cover-modal" @click.stop>
-          <div class="cover-modal-header">
-            <strong>{{ albumCoverOverlay }}</strong>
-            <button @click="albumCoverOverlay = null">✕</button>
+      <!-- Album modal (detail + cover picker) -->
+      <div v-if="albumModal && albumDetailData" class="cover-modal-backdrop" @click="albumModal = null">
+        <div class="cover-modal album-detail-modal" @click.stop>
+          <!-- Header: art thumbnail + title/meta + close -->
+          <div class="album-modal-header">
+            <div class="album-modal-art" @click.stop="albumCoverPickerOpen = !albumCoverPickerOpen">
+              <img v-if="activeCoverForModal" :src="activeCoverForModal" :alt="albumDetailData.name" />
+              <div v-else class="album-art-placeholder"></div>
+            </div>
+            <div class="album-modal-title-area">
+              <strong>{{ albumDetailData.name }}</strong>
+              <div class="album-detail-meta">
+                <template v-if="albumEditingField === 'artist'">
+                  <input class="album-field-input" v-model="albumEditValue" v-focus
+                    @keydown.enter.prevent="confirmAlbumFieldEdit"
+                    @keydown.escape.prevent="cancelAlbumFieldEdit"
+                    @blur="confirmAlbumFieldEdit" />
+                </template>
+                <span v-else-if="albumDetailData.primaryArtist" class="album-detail-meta-item editable"
+                  @click.stop="startAlbumFieldEdit('artist', albumDetailData.primaryArtist)">{{ albumDetailData.primaryArtist }}</span>
+
+                <template v-if="albumEditingField === 'year'">
+                  <input class="album-field-input album-field-year-input" v-model="albumEditValue" type="number" v-focus
+                    @keydown.enter.prevent="confirmAlbumFieldEdit"
+                    @keydown.escape.prevent="cancelAlbumFieldEdit"
+                    @blur="confirmAlbumFieldEdit" />
+                </template>
+                <span v-else-if="albumDetailData.year" class="album-detail-meta-item album-detail-year editable"
+                  @click.stop="startAlbumFieldEdit('year', albumDetailData.year)">{{ albumDetailData.year }}</span>
+              </div>
+            </div>
+            <button class="album-modal-close" @click="albumModal = null">✕</button>
           </div>
-          <div class="cover-modal-options" v-if="coverModalCovers.length">
-            <img
-              v-for="url in coverModalCovers"
-              :key="url"
-              :src="url"
-              :class="{ 'cover-selected': activeCoverForModal === url }"
-              @click="setAlbumCover(albumCoverOverlay, url)"
-            />
+          <!-- Cover picker (collapsible via art click) -->
+          <div v-if="albumCoverPickerOpen" class="album-detail-cover-section">
+            <div class="cover-modal-options" v-if="coverModalCovers.length">
+              <img
+                v-for="url in coverModalCovers"
+                :key="url"
+                :src="url"
+                :class="{ 'cover-selected': activeCoverForModal === url }"
+                @click="setAlbumCover(albumModal, url)"
+              />
+            </div>
+            <div class="cover-modal-custom">
+              <input v-model="albumCoverCustomInput" placeholder="Custom art URL..." @keydown.enter.prevent="setCustomCover" />
+              <button @click="setCustomCover">Use</button>
+            </div>
           </div>
-          <div class="cover-modal-custom">
-            <input v-model="albumCoverCustomInput" placeholder="Custom art URL..." @keydown.enter.prevent="setCustomCover" />
-            <button @click="setCustomCover">Use</button>
+          <!-- All artists (if more than one) -->
+          <div v-if="albumDetailData.artists.length > 1" class="album-detail-artists">
+            <span class="album-detail-section-label">All artists</span>
+            <div class="album-detail-artist-chips">
+              <span v-for="a in albumDetailData.artists" :key="a.name" class="alias-chip">
+                {{ a.name }}<span class="artist-chip-count"> ({{ a.count }})</span>
+              </span>
+            </div>
+          </div>
+          <!-- Songs -->
+          <div class="album-detail-songs">
+            <span class="album-detail-section-label">Songs ({{ albumDetailData.songs.length }})</span>
+            <div class="album-detail-song-list">
+              <div v-for="s in albumDetailData.songs" :key="s.date" class="album-detail-song-row" :class="{ 'has-artist': !albumDetailData.allSameArtist }">
+                <span class="album-detail-song-date">{{ formatMonth(s.date) }} {{ formatDay(s.date) }}</span>
+                <span class="album-detail-song-title">
+                  {{ s.song }}<span v-if="s.featuring" class="feat"> (ft. {{ s.featuring }})</span>
+                </span>
+                <span v-if="!albumDetailData.allSameArtist" class="album-detail-song-artist">{{ s.artist }}</span>
+              </div>
+            </div>
           </div>
         </div>
       </div>

@@ -13,8 +13,11 @@ const app = Vue.createApp({
       showCanonSuggestions: false,
       editingDate: null,
       albumCoverOverrides: {},
-      albumCoverOverlay: null,
+      albumModal: null,
       albumCoverCustomInput: "",
+      albumCoverPickerOpen: false,
+      albumEditingField: null,
+      albumEditValue: "",
       selectedYear: new Date().getFullYear(),
       collapsedMonths: {},
       pendingDate: null,
@@ -294,13 +297,42 @@ const app = Vue.createApp({
     },
 
     coverModalCovers() {
-      if (!this.albumCoverOverlay) return [];
-      const album = this.albumGridStats.find(a => a.name === this.albumCoverOverlay);
+      if (!this.albumModal) return [];
+      const album = this.albumGridStats.find(a => a.name === this.albumModal);
       return album ? album.allCovers : [];
     },
 
     activeCoverForModal() {
-      return this.albumCoverOverrides[this.albumCoverOverlay] || this.coverModalCovers[0] || null;
+      return this.albumCoverOverrides[this.albumModal] || this.coverModalCovers[0] || null;
+    },
+
+    albumDetailData() {
+      if (!this.albumModal) return null;
+      const name = this.albumModal;
+      const songs = this.entries
+        .filter(e => e.album === name)
+        .sort((a, b) => a.date.localeCompare(b.date));
+
+      const artistCounts = {};
+      songs.forEach(e => { artistCounts[e.artist] = (artistCounts[e.artist] || 0) + 1; });
+      const primaryArtist = Object.entries(artistCounts).sort((a, b) => b[1] - a[1])[0]?.[0];
+
+      const yearCounts = {};
+      songs.forEach(e => { if (e.year) yearCounts[e.year] = (yearCounts[e.year] || 0) + 1; });
+      const year = Object.entries(yearCounts).sort((a, b) => b[1] - a[1])[0]?.[0];
+
+      const canonCounts = {};
+      songs.forEach(e => {
+        const artists = (e.canonArtists && e.canonArtists.length) ? e.canonArtists : [e.artist];
+        artists.forEach(a => { canonCounts[a] = (canonCounts[a] || 0) + 1; });
+      });
+      const artists = Object.entries(canonCounts)
+        .sort((a, b) => b[1] - a[1])
+        .map(([name, count]) => ({ name, count }));
+
+      const allSameArtist = new Set(songs.map(s => s.artist)).size <= 1;
+
+      return { name, songs, primaryArtist, year, artists, allSameArtist };
     },
 
   },
@@ -476,7 +508,6 @@ const app = Vue.createApp({
       }
 
       this.saveEntries();
-      this.form = this.createEmptyForm();
       this.canonFormInput = "";
       this.editingDate = null;
     },
@@ -544,23 +575,48 @@ const app = Vue.createApp({
       this.selectedArtist = this.selectedArtist === name ? null : name;
     },
 
-    // ---- Cover picker ----
-    openCoverPicker(name) {
-      this.albumCoverOverlay = name;
+    // ---- Album modal (detail + cover picker combined) ----
+    openAlbumModal(name) {
+      this.albumModal = name;
       this.albumCoverCustomInput = "";
+      this.albumCoverPickerOpen = false;
+      this.albumEditingField = null;
+      this.albumEditValue = "";
+    },
+
+    startAlbumFieldEdit(field, value) {
+      this.albumEditingField = field;
+      this.albumEditValue = value || "";
+    },
+
+    confirmAlbumFieldEdit() {
+      const val = this.albumEditValue.trim();
+      if (val && this.albumModal) {
+        this.entries.forEach(e => {
+          if (e.album === this.albumModal) e[this.albumEditingField] = val;
+        });
+        this.saveEntries();
+      }
+      this.albumEditingField = null;
+      this.albumEditValue = "";
+    },
+
+    cancelAlbumFieldEdit() {
+      this.albumEditingField = null;
+      this.albumEditValue = "";
     },
 
     setAlbumCover(name, url) {
       this.albumCoverOverrides[name] = url;
       this.saveAlbumCovers();
-      this.albumCoverOverlay = null;
+      this.albumCoverPickerOpen = false;
       this.albumCoverCustomInput = "";
     },
 
     setCustomCover() {
       const url = this.albumCoverCustomInput.trim();
       if (!url) return;
-      this.setAlbumCover(this.albumCoverOverlay, url);
+      this.setAlbumCover(this.albumModal, url);
     },
 
     // ---- Import / Export ----
@@ -612,5 +668,7 @@ const app = Vue.createApp({
     },
   }
 });
+
+app.directive("focus", { mounted(el) { el.focus(); el.select(); } });
 
 app.mount("#app");
