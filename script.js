@@ -340,21 +340,39 @@ const app = Vue.createApp({
 
     // ---- Storage ----
     loadEntries() {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      return raw ? JSON.parse(raw) : [];
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        return raw ? JSON.parse(raw) : [];
+      } catch (e) {
+        console.error("Failed to load entries from localStorage:", e);
+        return [];
+      }
     },
 
     saveEntries() {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(this.entries));
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(this.entries));
+      } catch (e) {
+        console.error("Failed to save entries to localStorage:", e);
+      }
     },
 
     loadAlbumCovers() {
-      const raw = localStorage.getItem("albumCoverOverrides");
-      return raw ? JSON.parse(raw) : {};
+      try {
+        const raw = localStorage.getItem("albumCoverOverrides");
+        return raw ? JSON.parse(raw) : {};
+      } catch (e) {
+        console.error("Failed to load album covers from localStorage:", e);
+        return {};
+      }
     },
 
     saveAlbumCovers() {
-      localStorage.setItem("albumCoverOverrides", JSON.stringify(this.albumCoverOverrides));
+      try {
+        localStorage.setItem("albumCoverOverrides", JSON.stringify(this.albumCoverOverrides));
+      } catch (e) {
+        console.error("Failed to save album covers to localStorage:", e);
+      }
     },
 
     // ---- Date change with unsaved-changes guard ----
