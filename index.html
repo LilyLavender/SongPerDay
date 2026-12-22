@@ -10,9 +10,10 @@
 <body>
   <div id="app">
 
-    <div class="tabs">
-      <button :class="{ active: activeTab === 'log' }" @click="activeTab = 'log'">Log</button>
-      <button :class="{ active: activeTab === 'stats' }" @click="activeTab = 'stats'">Stats</button>
+    <div class="tabs t-tabs" ref="mainTabs" role="tablist">
+      <span class="t-tabs-pill" aria-hidden="true"></span>
+      <button type="button" class="t-tab" role="tab" :aria-selected="activeTab === 'log'" @click="activeTab = 'log'">Log</button>
+      <button type="button" class="t-tab" role="tab" :aria-selected="activeTab === 'stats'" @click="activeTab = 'stats'">Stats</button>
     </div>
 
     <!-- ===================== LOG TAB ===================== -->
@@ -25,15 +26,27 @@
 
           <form @submit.prevent="saveSong">
             <!-- Date -->
-            <label>
-              Day
-              <input type="date" :value="form.date" @change="e => requestDateChange(e.target.value, false)" />
-            </label>
+            <div class="form-row">
+              <label class="form-group">
+                Day
+                <input type="date" :value="form.date" @change="onDateInput" />
+              </label>
+              <label class="form-group" v-if="savedEntry">
+                Move to
+                <input
+                  type="date"
+                  value=""
+                  :disabled="hasUnsavedChanges"
+                  :title="hasUnsavedChanges ? 'Save or clear your changes before moving this song' : 'Pick a day to move this song to'"
+                  @change="onMoveInput"
+                />
+              </label>
+            </div>
 
             <!-- Title -->
             <div class="input-wrap">
               <input class="input-title" v-model="form.song" placeholder="Song title" required />
-              <button v-if="form.song" type="button" class="input-clear" @click="form.song = ''">×</button>
+              <button v-if="form.song" type="button" class="input-clear" aria-label="Clear song title" @click="form.song = ''">×</button>
             </div>
 
             <!-- Artist & Ft. -->
@@ -43,18 +56,16 @@
                   <input
                     v-model="form.artist"
                     placeholder="Artist"
+                    autocomplete="off"
                     @input="onArtistInput"
-                    @focus="showArtistSuggestions = true"
-                    @blur="hideSuggestions('artist')"
+                    @focus="openLayer('artist')"
+                    @click="openLayer('artist')"
+                    @blur="closeLayer('artist')"
                     required
                   />
-                  <button v-if="form.artist" type="button" class="input-clear" @click="clearArtist">×</button>
+                  <button v-if="form.artist" type="button" class="input-clear" aria-label="Clear artist" @click="clearArtist">×</button>
                 </div>
-                <div v-if="showArtistSuggestions && filteredArtists.length" class="suggestions">
-                  <div v-for="artist in filteredArtists" :key="artist" @mousedown.prevent="selectArtist(artist)">
-                    {{ artist }}
-                  </div>
-                </div>
+                <suggestion-list :items="filteredArtists" :state="layers.artist" @pick="selectArtist"></suggestion-list>
               </div>
               <div class="form-group">
                 <div class="input-wrap">
@@ -62,17 +73,15 @@
                     class="input-ft"
                     v-model="form.featuring"
                     placeholder="Ft."
-                    @input="showFeatSuggestions = true"
-                    @focus="showFeatSuggestions = true"
-                    @blur="hideSuggestions('feat')"
+                    autocomplete="off"
+                    @input="openLayer('feat')"
+                    @focus="openLayer('feat')"
+                    @click="openLayer('feat')"
+                    @blur="closeLayer('feat')"
                   />
-                  <button v-if="form.featuring" type="button" class="input-clear" @click="form.featuring = ''">×</button>
+                  <button v-if="form.featuring" type="button" class="input-clear" aria-label="Clear featured artist" @click="form.featuring = ''">×</button>
                 </div>
-                <div v-if="showFeatSuggestions && filteredFeat.length" class="suggestions">
-                  <div v-for="feat in filteredFeat" :key="feat" @mousedown.prevent="selectFeat(feat)">
-                    {{ feat }}
-                  </div>
-                </div>
+                <suggestion-list :items="filteredFeat" :state="layers.feat" @pick="selectFeat"></suggestion-list>
               </div>
             </div>
 
@@ -83,24 +92,24 @@
                   <input
                     v-model="form.album"
                     placeholder="Album"
+                    autocomplete="off"
                     @input="onAlbumInput"
-                    @focus="showAlbumSuggestions = true"
-                    @blur="hideSuggestions('album')"
+                    @focus="openLayer('album')"
+                    @click="openLayer('album')"
+                    @blur="closeLayer('album')"
                     :disabled="!form.artist"
                     required
                   />
-                  <button v-if="form.album" type="button" class="input-clear" @click="clearAlbum">×</button>
+                  <button v-if="form.album" type="button" class="input-clear" aria-label="Clear album" @click="clearAlbum">×</button>
                 </div>
-                <div v-if="showAlbumSuggestions && filteredAlbums.length" class="suggestions">
-                  <div v-for="album in filteredAlbums" :key="album" @mousedown.prevent="selectAlbum(album)">
-                    {{ album }}
-                  </div>
-                </div>
+                <suggestion-list :items="filteredAlbums" :state="layers.album" @pick="selectAlbum" v-slot="{ item }">
+                  {{ item.name }}<span v-if="item.showArtist" class="muted"> by {{ item.artist }}</span>
+                </suggestion-list>
               </div>
-              <div class="form-group" style="flex: 0 0 auto;">
+              <div class="form-group form-group-fixed">
                 <div class="input-wrap">
                   <input class="input-year" v-model="form.year" placeholder="Year" type="number" />
-                  <button v-if="form.year" type="button" class="input-clear" @click="form.year = ''">×</button>
+                  <button v-if="form.year" type="button" class="input-clear" aria-label="Clear year" @click="form.year = ''">×</button>
                 </div>
               </div>
             </div>
@@ -108,101 +117,112 @@
             <!-- Album art -->
             <div class="input-wrap">
               <input v-model="form.albumArt" placeholder="Album art URL" />
-              <button v-if="form.albumArt" type="button" class="input-clear" @click="form.albumArt = ''">×</button>
+              <button v-if="form.albumArt" type="button" class="input-clear" aria-label="Clear album art" @click="form.albumArt = ''">×</button>
             </div>
 
             <!-- Canon artists -->
             <div class="canon-row">
-              <span v-for="(a, i) in form.canonArtists" :key="i" class="alias-chip">
-                {{ a }}<button type="button" @mousedown.prevent="removeCanonArtist(i)">×</button>
+              <span v-for="(name, i) in form.canonArtists" :key="name" class="chip">
+                {{ name }}<button type="button" :aria-label="'Remove ' + name" @click="removeCanonArtist(i)">×</button>
               </span>
-              <div class="form-group" style="flex: 0 0 auto;">
+              <div class="form-group form-group-fixed">
                 <div class="input-wrap">
                   <input
                     class="input-canon"
                     v-model="canonFormInput"
                     placeholder="Canon artist..."
+                    autocomplete="off"
                     @keydown.enter.prevent="addCanonArtist"
-                    @input="showCanonSuggestions = true"
-                    @focus="showCanonSuggestions = true"
-                    @blur="hideSuggestions('canon')"
+                    @input="openLayer('canon')"
+                    @focus="openLayer('canon')"
+                    @blur="closeLayer('canon')"
                   />
                 </div>
-                <div v-if="showCanonSuggestions && filteredCanon.length" class="suggestions">
-                  <div v-for="name in filteredCanon" :key="name" @mousedown.prevent="selectCanon(name)">
-                    {{ name }}
-                  </div>
-                </div>
+                <suggestion-list :items="filteredCanon" :state="layers.canon" @pick="selectCanon"></suggestion-list>
               </div>
-              <button type="button" @click="addCanonArtist" style="background: var(--bg-card); border: 1px solid var(--border); color: var(--text-muted); padding: 0.3rem 0.6rem;">+</button>
+              <button type="button" class="btn-ghost btn-add" aria-label="Add canon artist" @click="addCanonArtist">+</button>
             </div>
 
-            <button type="submit">Save Song</button>
+            <div class="form-actions">
+              <button type="submit" class="btn-primary btn-save">Save Song</button>
+              <button type="button" class="btn-ghost" @click="clearForm">Clear</button>
+            </div>
+
+            <p class="form-notice" :class="notice && notice.kind" aria-live="polite">{{ notice ? notice.text : '' }}</p>
           </form>
 
           <div class="data-menu">
-            <button type="button" class="data-menu-toggle" @click="dataMenuOpen = !dataMenuOpen">Data ▾</button>
-            <div v-if="dataMenuOpen" class="data-menu-dropdown">
-              <button type="button" @click="exportData">Export JSON</button>
-              <button type="button" @click="$refs.importFile.click()">Import JSON</button>
-              <input type="file" accept=".json" @change="importData" ref="importFile" style="display:none" />
+            <div class="data-menu-dropdown t-dropdown" data-origin="bottom-center" :class="layers.data">
+              <button type="button" @mousedown.prevent @click="exportData">Export JSON</button>
+              <button type="button" @mousedown.prevent @click="$refs.importFile.click()">Import JSON</button>
             </div>
+            <button
+              type="button"
+              class="data-menu-toggle"
+              :aria-expanded="layers.data === 'is-open'"
+              @click="toggleLayer('data')"
+              @blur="closeLayer('data')"
+            >
+              <span class="data-menu-label">Data</span>
+              <chevron-icon></chevron-icon>
+            </button>
+            <input type="file" accept=".json" ref="importFile" hidden @change="importData" />
           </div>
         </div>
 
         <!-- List -->
-        <div class="list-column" ref="listColumn">
+        <div class="list-column">
           <div class="list-header">
             <div class="year-nav">
-              <button @click="selectedYear--">‹</button>
+              <button type="button" aria-label="Previous year" @click="selectedYear--">‹</button>
               <strong>{{ selectedYear }}</strong>
-              <button @click="selectedYear++">›</button>
+              <button type="button" aria-label="Next year" @click="selectedYear++">›</button>
             </div>
-            <button class="btn-today" @click="scrollToToday">Today</button>
+            <button type="button" class="btn-today" @click="scrollToToday">Today</button>
           </div>
 
-          <div class="month-group" v-for="month in monthGroups" :key="month.key">
-            <div class="month-header" @click="toggleMonth(month.key)">
-              <div class="month-header-left">
-                <span class="month-chevron" :class="{ open: !collapsedMonths[month.key] }">▶</span>
-                {{ month.label }}
-                <span class="month-count">{{ month.filledCount }}/{{ month.days.length }}</span>
-              </div>
-            </div>
-            <div class="month-entries" v-if="!collapsedMonths[month.key]">
-              <div
-                class="entry"
-                v-for="day in month.days"
-                :key="day.date"
-                :class="{ today: day.date === todayISOComputed, editing: day.date === editingDate }"
-                :data-date="day.date"
-                @click="selectEntry(day.date)"
-              >
-                <div class="date">
-                  <div class="month">{{ formatMonth(day.date) }}</div>
-                  <div class="day">{{ formatDay(day.date) }}</div>
-                </div>
+          <div class="month-group t-acc" v-for="month in monthGroups" :key="month.key" :data-open="String(!!openMonths[month.key])">
+            <button type="button" class="month-header t-acc-head" :aria-expanded="!!openMonths[month.key]" @click="toggleMonth(month.key)">
+              <span class="t-acc-chevron"><chevron-icon></chevron-icon></span>
+              {{ month.label }}
+              <span class="month-count">{{ month.filledCount }}/{{ month.days.length }}</span>
+            </button>
+            <div class="t-acc-panel">
+              <div class="t-acc-panel-inner">
+                <div class="month-entries" v-if="renderedMonths[month.key]">
+                  <div
+                    class="entry"
+                    v-for="day in month.days"
+                    :key="day.date"
+                    :class="{ today: day.date === today, editing: day.date === form.date }"
+                    :data-date="day.date"
+                    @click="requestDateChange(day.date)"
+                  >
+                    <div class="date">
+                      <div class="month">{{ formatMonth(day.date) }}</div>
+                      <div class="day">{{ formatDay(day.date) }}</div>
+                    </div>
 
-                <template v-if="day.entry">
-                  <img v-if="day.entry.albumArt" :src="day.entry.albumArt" alt="Album art" />
-                  <div class="meta">
-                    <div class="song-line">
-                      <strong class="song">{{ day.entry.song }}</strong>
-                      <span class="feat" v-if="day.entry.featuring">(ft. {{ day.entry.featuring }})</span>
-                    </div>
-                    <div>
-                      <span class="artist">{{ day.entry.artist }}</span>
-                       •
-                      <span class="album">{{ day.entry.album }}</span>
-                       •
-                      <span class="year">{{ day.entry.year }}</span>
-                    </div>
+                    <template v-if="day.entry">
+                      <img v-if="day.entry.albumArt" :src="day.entry.albumArt" alt="" loading="lazy" />
+                      <div class="meta">
+                        <div class="song-line">
+                          <strong class="song">{{ day.entry.song }}</strong>
+                          <span class="feat" v-if="day.entry.featuring">(ft. {{ day.entry.featuring }})</span>
+                        </div>
+                        <div class="sub-line">
+                          <span class="artist">{{ day.entry.artist }}</span>
+                          <span class="sep" v-if="day.entry.album">•</span>
+                          <span class="album" v-if="day.entry.album">{{ day.entry.album }}</span>
+                          <span class="sep" v-if="day.entry.year">•</span>
+                          <span class="year" v-if="day.entry.year">{{ day.entry.year }}</span>
+                        </div>
+                      </div>
+                    </template>
+
+                    <div v-else class="meta missing"><strong>???</strong></div>
                   </div>
-                </template>
-
-                <template v-else>
-                  <div class="meta missing"><strong>???</strong></div>
-                </template>
+                </div>
               </div>
             </div>
           </div>
@@ -212,145 +232,317 @@
 
     <!-- ===================== STATS TAB ===================== -->
     <div v-if="activeTab === 'stats'" class="stats-view">
-      <h2>Breakdown</h2>
+      <div class="stats-head">
+        <h2>Breakdown</h2>
+        <div class="stats-scope t-tabs" ref="scopeTabs" role="tablist">
+          <span class="t-tabs-pill" aria-hidden="true"></span>
+          <div class="t-tab scope-year" role="tab" tabindex="0" :aria-selected="!allTime" @click="statsMode = 'year'" @keydown.enter="statsMode = 'year'">
+            <button type="button" aria-label="Previous year" @click.stop="stepStatsYear(-1)">‹</button>
+            <span>{{ statsYear }}</span>
+            <button type="button" aria-label="Next year" @click.stop="stepStatsYear(1)">›</button>
+          </div>
+          <button type="button" class="t-tab" role="tab" :aria-selected="allTime" @click="statsMode = 'all'">All time</button>
+        </div>
+      </div>
 
-      <div class="stats-grid">
-        <!-- Years -->
-        <div class="stats-card year-chart-card">
-          <h3>Years</h3>
-          <div v-if="yearBarStats.length" class="year-bar-chart">
-            <div
-              v-for="y in yearBarStats"
-              :key="y.name"
-              class="year-bar-col"
-              :class="{ selected: y.selected, dimmed: y.dimmed }"
-              @click="toggleStatYear(y.name)"
-            >
-              <span class="year-bar-count">{{ y.count || '' }}</span>
-              <div class="year-bar-fill" :style="{ height: (y.count / maxYearCount * 100) + '%' }"></div>
-              <span class="year-bar-label">{{ y.name }}</span>
+      <p v-if="!statsEntries.length" class="stats-empty">
+        Nothing logged for {{ allTime ? 'any year' : statsYear }}.
+      </p>
+
+      <div v-else class="stats-grid">
+        <!-- Release years -->
+        <div class="stats-card wide">
+          <h3>Release years</h3>
+          <div class="year-bar-scroll" ref="yearScroll">
+            <div class="year-bar-chart" :style="yearBarStats.length > 55 ? { minWidth: (yearBarStats.length * 27) + 'px' } : null">
+              <div
+                v-for="y in yearBarStats"
+                :key="y.name"
+                class="year-bar-col"
+                :class="{ selected: y.selected, dimmed: y.dimmed }"
+                @click="toggleStatYear(y.name)"
+              >
+                <span class="year-bar-count">{{ y.count || '' }}</span>
+                <div class="year-bar-fill" :style="{ height: (y.count / maxYearCount * 100) + '%' }"></div>
+                <span class="year-bar-label">{{ y.name }}</span>
+              </div>
             </div>
           </div>
         </div>
 
         <!-- Artists -->
-        <div class="stats-card">
-          <h3>Artists</h3>
-          <div class="h-bar-chart">
-            <div v-for="a in artistStats" :key="a.name" class="h-bar-row" :class="{ dimmed: a.dimmed }" @click="toggleStatArtist(a.name)">
-              <span class="h-bar-label">{{ a.name }}</span>
-              <div class="h-bar-track">
-                <div class="h-bar-fill" :style="{ width: (a.count / artistStats[0].count * 100) + '%' }"></div>
+        <div class="stats-card t-acc" :data-open="String(breakdownOpen)">
+          <h3>
+            <button type="button" class="card-toggle t-acc-head" :aria-expanded="breakdownOpen" @click="breakdownOpen = !breakdownOpen">
+              Artists
+              <span class="t-acc-chevron"><chevron-icon></chevron-icon></span>
+            </button>
+          </h3>
+          <div class="t-acc-panel">
+            <div class="t-acc-panel-inner">
+              <div class="h-bar-chart">
+                <div v-for="a in artistStats" :key="a.name" class="h-bar-row" :class="{ dimmed: a.dimmed }" @click="toggleStatArtist(a.name)">
+                  <span class="h-bar-label">{{ a.name }}</span>
+                  <div class="h-bar-track">
+                    <div class="h-bar-fill" :style="{ width: (a.count / artistStats[0].count * 100) + '%' }"></div>
+                  </div>
+                  <span class="h-bar-count">{{ a.count }}</span>
+                </div>
               </div>
-              <span class="h-bar-count">{{ a.count }}</span>
             </div>
           </div>
         </div>
 
         <!-- Albums -->
-        <div class="stats-card">
-          <h3>Albums</h3>
-          <div class="album-grid">
-            <div v-for="a in albumGridStats" :key="a.name" class="album-tile" :class="{ dimmed: a.dimmed }" @click="openAlbumModal(a.name)">
-              <div class="album-art-wrap">
-                <img v-if="a.albumArt" :src="a.albumArt" :alt="a.name" />
-                <div v-else class="album-art-placeholder"></div>
-                <span class="album-play-count">{{ a.count }}</span>
-              </div>
-              <div class="album-tile-meta">
-                <span class="album-tile-name">{{ a.name }}</span>
-                <span class="album-tile-artist">{{ a.primaryArtist }}<span v-if="a.extraArtists"> +{{ a.extraArtists }}</span></span>
+        <div class="stats-card t-acc" :data-open="String(breakdownOpen)">
+          <h3>
+            <button type="button" class="card-toggle t-acc-head" :aria-expanded="breakdownOpen" @click="breakdownOpen = !breakdownOpen">
+              Albums
+              <span class="t-acc-chevron"><chevron-icon></chevron-icon></span>
+            </button>
+          </h3>
+          <div class="t-acc-panel">
+            <div class="t-acc-panel-inner">
+              <div class="album-grid">
+                <div v-for="a in albumGridStats" :key="a.id" class="album-tile" :class="{ dimmed: a.dimmed }" @click="openAlbumModal(a.id)">
+                  <div class="album-art-wrap">
+                    <img v-if="a.cover" :src="a.cover" :alt="a.name" loading="lazy" />
+                    <div v-else class="album-art-placeholder"></div>
+                    <span class="album-play-count">{{ a.count }}</span>
+                  </div>
+                  <div class="album-tile-meta">
+                    <span class="album-tile-name">{{ a.name }}</span>
+                    <span class="album-tile-artist">{{ a.artist }}</span>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
         </div>
-      </div>
 
-      <!-- Album modal (detail + cover picker) -->
-      <div v-if="albumModal && albumDetailData" class="cover-modal-backdrop" @click="albumModal = null">
-        <div class="cover-modal album-detail-modal" @click.stop>
-          <!-- Header: art thumbnail + title/meta + close -->
-          <div class="album-modal-header">
-            <div class="album-modal-art" @click.stop="albumCoverPickerOpen = !albumCoverPickerOpen">
-              <img v-if="activeCoverForModal" :src="activeCoverForModal" :alt="albumDetailData.name" />
-              <div v-else class="album-art-placeholder"></div>
-            </div>
-            <div class="album-modal-title-area">
-              <strong>{{ albumDetailData.name }}</strong>
-              <div class="album-detail-meta">
-                <template v-if="albumEditingField === 'artist'">
-                  <input class="album-field-input" v-model="albumEditValue" v-focus
-                    @keydown.enter.prevent="confirmAlbumFieldEdit"
-                    @keydown.escape.prevent="cancelAlbumFieldEdit"
-                    @blur="confirmAlbumFieldEdit" />
-                </template>
-                <span v-else-if="albumDetailData.primaryArtist" class="album-detail-meta-item editable"
-                  @click.stop="startAlbumFieldEdit('artist', albumDetailData.primaryArtist)">{{ albumDetailData.primaryArtist }}</span>
-
-                <template v-if="albumEditingField === 'year'">
-                  <input class="album-field-input album-field-year-input" v-model="albumEditValue" type="number" v-focus
-                    @keydown.enter.prevent="confirmAlbumFieldEdit"
-                    @keydown.escape.prevent="cancelAlbumFieldEdit"
-                    @blur="confirmAlbumFieldEdit" />
-                </template>
-                <span v-else-if="albumDetailData.year" class="album-detail-meta-item album-detail-year editable"
-                  @click.stop="startAlbumFieldEdit('year', albumDetailData.year)">{{ albumDetailData.year }}</span>
+        <!-- Decades -->
+        <div class="stats-card" v-if="decadeStats">
+          <h3>Decades</h3>
+          <div class="decades-layout">
+            <div class="year-bar-chart static">
+              <div v-for="d in decadeStats.rows" :key="d.name" class="year-bar-col">
+                <span class="year-bar-count">{{ d.count || '' }}</span>
+                <div class="year-bar-fill" :style="{ height: (d.count / decadeStats.max * 100) + '%' }"></div>
+                <span class="year-bar-label">{{ d.name }}</span>
               </div>
             </div>
-            <button class="album-modal-close" @click="albumModal = null">✕</button>
-          </div>
-          <!-- Cover picker (collapsible via art click) -->
-          <div v-if="albumCoverPickerOpen" class="album-detail-cover-section">
-            <div class="cover-modal-options" v-if="coverModalCovers.length">
-              <img
-                v-for="url in coverModalCovers"
-                :key="url"
-                :src="url"
-                :class="{ 'cover-selected': activeCoverForModal === url }"
-                @click="setAlbumCover(albumModal, url)"
-              />
-            </div>
-            <div class="cover-modal-custom">
-              <input v-model="albumCoverCustomInput" placeholder="Custom art URL..." @keydown.enter.prevent="setCustomCover" />
-              <button @click="setCustomCover">Use</button>
-            </div>
-          </div>
-          <!-- All artists (if more than one) -->
-          <div v-if="albumDetailData.artists.length > 1" class="album-detail-artists">
-            <span class="album-detail-section-label">All artists</span>
-            <div class="album-detail-artist-chips">
-              <span v-for="a in albumDetailData.artists" :key="a.name" class="alias-chip">
-                {{ a.name }}<span class="artist-chip-count"> ({{ a.count }})</span>
-              </span>
-            </div>
-          </div>
-          <!-- Songs -->
-          <div class="album-detail-songs">
-            <span class="album-detail-section-label">Songs ({{ albumDetailData.songs.length }})</span>
-            <div class="album-detail-song-list">
-              <div v-for="s in albumDetailData.songs" :key="s.date" class="album-detail-song-row" :class="{ 'has-artist': !albumDetailData.allSameArtist }">
-                <span class="album-detail-song-date">{{ formatMonth(s.date) }} {{ formatDay(s.date) }}</span>
-                <span class="album-detail-song-title">
-                  {{ s.song }}<span v-if="s.featuring" class="feat"> (ft. {{ s.featuring }})</span>
-                </span>
-                <span v-if="!albumDetailData.allSameArtist" class="album-detail-song-artist">{{ s.artist }}</span>
+            <dl class="fact-list">
+              <div v-for="f in decadeStats.extremes" :key="f.label">
+                <dt>{{ f.label }}</dt>
+                <dd>{{ f.year }}: {{ f.song }}<span v-if="f.featuring" class="muted"> (ft. {{ f.featuring }})</span> <span class="muted">by</span> {{ f.artist }}</dd>
               </div>
+              <div><dt>Average release year</dt><dd>{{ decadeStats.average }}</dd></div>
+              <div><dt>Top year</dt><dd><tied-names :top="decadeStats.topYear"></tied-names></dd></div>
+            </dl>
+          </div>
+        </div>
+
+        <!-- Variety -->
+        <div class="stats-card">
+          <h3>Variety</h3>
+          <dl class="fact-list">
+            <div>
+              <dt>Longest run of one artist</dt>
+              <dd v-if="varietyStats.sameArtist && varietyStats.sameArtist.len > 1">{{ varietyStats.sameArtist.len }} days, {{ varietyStats.sameArtist.name }} <span class="muted">{{ varietyStats.sameArtist.range }}</span></dd>
+              <dd v-else>No artist on back-to-back days yet</dd>
+            </div>
+            <div v-if="varietyStats.unique">
+              <dt>Longest run of unique artists</dt>
+              <dd>{{ plural(varietyStats.unique.len, 'day') }} <span class="muted">{{ varietyStats.unique.range }}</span></dd>
+            </div>
+            <div v-if="varietyStats.yearStreak">
+              <dt>Longest streak of release years</dt>
+              <dd>{{ plural(varietyStats.yearStreak.len, 'year') }} <span class="muted">{{ varietyStats.yearStreak.range }}</span></dd>
+            </div>
+            <div><dt>Unique artists</dt><dd>{{ varietyStats.uniqueArtists }}</dd></div>
+            <div><dt>Unique albums</dt><dd>{{ varietyStats.uniqueAlbums }}</dd></div>
+          </dl>
+        </div>
+
+        <!-- Release year 7-day -->
+        <div class="stats-card wide" v-if="rollingStats">
+          <h3>Release year (7-day average)</h3>
+          <div class="line-chart">
+            <div class="line-y" aria-hidden="true">
+              <span v-for="t in rollingStats.yTicks" :key="t.label" :style="{ top: t.y + '%' }">{{ t.label }}</span>
+            </div>
+            <div class="line-plot" @mousemove="onRollingMove" @mouseleave="rollingHover = null">
+              <div v-for="t in rollingStats.yTicks" :key="t.label" class="line-grid" :style="{ top: t.y + '%' }"></div>
+              <svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img"
+                :aria-label="'Average release year of songs logged in each 7-day window, from ' + rollingStats.low + ' to ' + rollingStats.high">
+                <path :d="rollingStats.path" />
+              </svg>
+              <template v-if="rollingPoint">
+                <div class="line-cross" :style="{ left: rollingPoint.x + '%' }"></div>
+                <div class="line-dot" :style="{ left: rollingPoint.x + '%', top: rollingPoint.y + '%' }"></div>
+                <div class="line-tip" :class="{ flip: rollingPoint.x > 65 }" :style="{ left: rollingPoint.x + '%' }">
+                  <strong>{{ Math.round(rollingPoint.avg) }}</strong>
+                  <span>{{ formatShort(rollingPoint.from, allTime) }} to {{ formatShort(rollingPoint.date, allTime) }}</span>
+                </div>
+              </template>
+            </div>
+            <div class="line-x" aria-hidden="true">
+              <span v-for="t in rollingStats.xTicks" :key="t.x" :style="{ left: t.x + '%' }">{{ t.label }}</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Month by month -->
+        <div class="stats-card wide">
+          <h3>Month by month</h3>
+          <div class="table-scroll">
+            <table class="month-table">
+              <thead>
+                <tr><th>Month</th><th>Top artist</th><th>Top album</th><th>Top year</th><th class="num">Average year</th><th class="num">New artists</th></tr>
+              </thead>
+              <tbody>
+                <tr v-for="m in monthStats" :key="m.key">
+                  <td>{{ m.label }}</td>
+                  <td v-for="(top, i) in m.tops" :key="i" :title="top.names.join(' • ')">
+                    <template v-if="top.names.length">
+                      <tied-names :top="top"></tied-names>
+                      <span class="muted top-count">{{ top.count }}</span>
+                    </template>
+                  </td>
+                  <td class="num">{{ m.averageYear }}</td>
+                  <td class="num">{{ m.newArtists }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Repeats across years -->
+        <div class="stats-card wide" v-if="allTime">
+          <h3>Repeats across years</h3>
+          <p v-if="repeatStats.every(group => !group.rows.length)" class="card-hint">
+            Nothing has been logged in more than one year.
+          </p>
+          <div v-else class="repeat-columns">
+            <div v-for="group in repeatStats" :key="group.title">
+              <h4>{{ group.title }}</h4>
+              <p v-if="!group.rows.length" class="card-hint">None yet.</p>
+              <ul v-else class="repeat-list">
+                <li v-for="r in group.rows" :key="r.key">
+                  <span class="repeat-name">{{ r.name }}<span v-if="r.by" class="muted"> by {{ r.by }}</span></span>
+                  <span class="repeat-years">{{ r.years.join(', ') }}</span>
+                </li>
+              </ul>
             </div>
           </div>
         </div>
       </div>
     </div>
 
-    <!-- ===================== CONFIRM DIALOG ===================== -->
-    <div v-if="showConfirmDialog" class="confirm-backdrop">
-      <div class="confirm-dialog">
+    <!-- ===================== ALBUM MODAL ===================== -->
+    <div v-if="albumModal && albumDetailData" class="modal-backdrop" :class="layers.albumModal" @click="closeAlbumModal">
+      <div class="modal album-modal t-modal" role="dialog" aria-modal="true" :class="layers.albumModal" @click.stop>
+        <div class="album-modal-header">
+          <button type="button" class="album-modal-art" title="Change cover" @click="albumCoverPickerOpen = !albumCoverPickerOpen">
+            <img v-if="albumDetailData.cover" :src="albumDetailData.cover" :alt="albumDetailData.name" />
+            <div v-else class="album-art-placeholder"></div>
+          </button>
+          <div class="album-modal-title-area">
+            <input v-if="albumEditingField === 'name'" class="album-field-input album-field-name-input" v-model="albumEditValue" v-focus
+              @keydown.enter.prevent="confirmAlbumFieldEdit"
+              @keydown.escape.prevent="cancelAlbumFieldEdit"
+              @blur="confirmAlbumFieldEdit" />
+            <strong v-else class="editable" title="Rename album" @click="startAlbumFieldEdit('name')">{{ albumDetailData.name }}</strong>
+
+            <div class="album-modal-meta">
+              <input v-if="albumEditingField === 'artist'" class="album-field-input" v-model="albumEditValue" v-focus
+                @keydown.enter.prevent="confirmAlbumFieldEdit"
+                @keydown.escape.prevent="cancelAlbumFieldEdit"
+                @blur="confirmAlbumFieldEdit" />
+              <span v-else class="album-modal-meta-item editable" title="Change album artist"
+                @click="startAlbumFieldEdit('artist')">{{ albumDetailData.artist || 'Add artist' }}</span>
+
+              <input v-if="albumEditingField === 'year'" class="album-field-input album-field-year-input" v-model="albumEditValue" type="number" v-focus
+                @keydown.enter.prevent="confirmAlbumFieldEdit"
+                @keydown.escape.prevent="cancelAlbumFieldEdit"
+                @blur="confirmAlbumFieldEdit" />
+              <span v-else class="album-modal-meta-item album-modal-year editable" title="Change album year"
+                @click="startAlbumFieldEdit('year')">{{ albumDetailData.year || 'Add year' }}</span>
+            </div>
+          </div>
+          <button type="button" class="album-modal-close" aria-label="Close" @click="closeAlbumModal">✕</button>
+        </div>
+
+        <!-- Cover picker -->
+        <div v-if="albumCoverPickerOpen" class="album-modal-cover-section">
+          <div class="cover-options" v-if="albumDetailData.covers.length">
+            <img
+              v-for="url in albumDetailData.covers"
+              :key="url"
+              :src="url"
+              alt=""
+              :class="{ 'cover-selected': albumDetailData.cover === url }"
+              @click="setAlbumCover(url)"
+            />
+          </div>
+          <div class="cover-custom">
+            <input v-model="albumCoverCustomInput" placeholder="Cover image URL" @keydown.enter.prevent="setCustomCover" />
+            <button type="button" class="btn-ghost" @click="setCustomCover">Use cover</button>
+          </div>
+        </div>
+
+        <!-- Song artists -->
+        <div v-if="albumDetailData.artists.length > 1" class="album-modal-artists">
+          <span class="album-modal-section-label">Artists</span>
+          <div class="album-modal-artist-chips">
+            <span v-for="a in albumDetailData.artists" :key="a.name" class="chip">
+              {{ a.name }}<span class="chip-count"> ({{ a.count }})</span>
+            </span>
+          </div>
+        </div>
+
+        <!-- Songs -->
+        <div class="album-modal-songs">
+          <span class="album-modal-section-label">Songs ({{ albumDetailData.songs.length }})</span>
+          <div class="album-modal-song-list">
+            <div v-for="s in albumDetailData.songs" :key="s.date" class="album-modal-song-row">
+              <span class="album-modal-song-date">{{ formatShort(s.date, true) }}</span>
+              <span class="album-modal-song-title">
+                {{ s.song }}<template v-if="albumDetailData.showSongArtists"><span class="album-modal-song-artist"> {{ s.artist }}</span><span v-if="s.featuring" class="feat"> ft. {{ s.featuring }}</span></template><span v-else-if="s.featuring" class="feat"> (ft. {{ s.featuring }})</span>
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===================== MOVE MODAL ===================== -->
+    <div v-if="moveDialog" class="modal-backdrop confirm-backdrop" :class="layers.move" @click="closeMoveDialog">
+      <div class="modal confirm-dialog t-modal" role="alertdialog" aria-modal="true" :class="layers.move" @click.stop>
         <div>
-          <strong>Unsaved changes</strong>
-          <p>You have unsaved changes for this entry. Discard them and switch dates?</p>
+          <strong>{{ formatShort(moveDialog.target, true) }} already has a song</strong>
+          <p>
+            "{{ moveDialog.other.song }}" by {{ moveDialog.other.artist }} is logged on that day.
+          </p>
         </div>
         <div class="confirm-actions">
-          <button class="btn-cancel" @click="cancelDateChange">Keep editing</button>
-          <button class="btn-discard" @click="confirmDiscard">Discard</button>
+          <button type="button" class="btn-ghost" @click="closeMoveDialog">Cancel</button>
+          <button type="button" class="btn-danger" @click="resolveMove('replace')">Replace</button>
+          <button type="button" class="btn-primary" @click="resolveMove('swap')">Swap</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===================== UNSAVED MODAL ===================== -->
+    <div v-if="pendingDate" class="modal-backdrop confirm-backdrop" :class="layers.confirm">
+      <div class="modal confirm-dialog t-modal" role="alertdialog" aria-modal="true" :class="layers.confirm">
+        <div>
+          <strong>Unsaved changes</strong>
+          <p>You have unsaved changes for this day. Discard them and switch days?</p>
+        </div>
+        <div class="confirm-actions">
+          <button type="button" class="btn-ghost" @click="closeConfirm">Keep editing</button>
+          <button type="button" class="btn-danger" @click="confirmDiscard">Discard changes</button>
         </div>
       </div>
     </div>
